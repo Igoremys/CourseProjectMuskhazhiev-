@@ -1,9 +1,21 @@
+from app.auth import hash_password
 from app.db import Base, SessionLocal, engine
-from app.models import Route, Stop
+from app.models import Route, Stop, User
 
 
 Base.metadata.create_all(bind=engine)
 db = SessionLocal()
+
+editor = db.query(User).filter(User.username == "editor").first()
+if editor is None:
+    db.add(
+        User(
+            id="seed-editor",
+            username="editor",
+            password_hash=hash_password("change-me"),
+            role="admin",
+        )
+    )
 
 for route_id in ("stavropol-historic-centre", "stavropol-central"):
     existing = db.get(Route, route_id)

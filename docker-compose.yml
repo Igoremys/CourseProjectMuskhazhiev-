@@ -1,0 +1,37 @@
+services:
+  api:
+    build:
+      context: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://audio_guide:audio_guide@postgres:5432/audio_guide
+      MEDIA_DIR: /app/media
+      JWT_SECRET: change-this-production-secret
+      EDITOR_USERNAME: editor
+      EDITOR_PASSWORD: change-me
+    ports:
+      - "8000:8000"
+    volumes:
+      - api-media:/app/media
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: audio_guide
+      POSTGRES_USER: audio_guide
+      POSTGRES_PASSWORD: audio_guide
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U audio_guide -d audio_guide"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres-data:
+  api-media:

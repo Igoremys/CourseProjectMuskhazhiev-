@@ -1,4 +1,5 @@
 from pydantic import BaseModel, Field
+from datetime import datetime
 
 
 class StopOut(BaseModel):
@@ -24,3 +25,93 @@ class RouteOut(BaseModel):
     stops: list[StopOut]
 
     model_config = {"from_attributes": True}
+
+
+class StopCreate(BaseModel):
+    id: str = Field(min_length=1, max_length=100)
+    sequence_no: int = Field(gt=0)
+    title: str = Field(min_length=1, max_length=160)
+    narration_text: str = Field(min_length=1)
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    radius_m: int = Field(ge=10, le=500)
+
+
+class StopUpdate(BaseModel):
+    sequence_no: int | None = Field(default=None, gt=0)
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    narration_text: str | None = Field(default=None, min_length=1)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
+    radius_m: int | None = Field(default=None, ge=10, le=500)
+
+
+class RouteCreate(BaseModel):
+    id: str = Field(min_length=1, max_length=100)
+    title: str = Field(min_length=1, max_length=160)
+    description: str = Field(min_length=1)
+    city: str = Field(default="Ставрополь", max_length=120)
+    distance_m: int = Field(gt=0)
+    duration_min: int = Field(gt=0)
+    published: bool = False
+    stops: list[StopCreate] = Field(default_factory=list)
+
+
+class RouteUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    description: str | None = Field(default=None, min_length=1)
+    city: str | None = Field(default=None, max_length=120)
+    distance_m: int | None = Field(default=None, gt=0)
+    duration_min: int | None = Field(default=None, gt=0)
+    published: bool | None = None
+
+
+class MediaOut(BaseModel):
+    id: str
+    stop_id: str
+    media_type: str
+    filename: str
+    size_bytes: int
+    sha256: str
+    url: str
+    uploaded_at: datetime
+
+
+class ManifestFile(BaseModel):
+    stop_id: str
+    kind: str
+    url: str
+    size_bytes: int
+    sha256: str
+
+
+class OfflineManifest(BaseModel):
+    route_id: str
+    version: int
+    total_bytes: int
+    files: list[ManifestFile]
+
+
+class ProgressUpdate(BaseModel):
+    device_id: str = Field(min_length=1, max_length=100)
+    route_id: str = Field(min_length=1, max_length=100)
+    completed_stop_ids: list[str] = Field(default_factory=list)
+    last_stop_id: str | None = None
+
+
+class ProgressOut(BaseModel):
+    device_id: str
+    route_id: str
+    completed_stop_ids: list[str]
+    last_stop_id: str | None
+    updated_at: datetime
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
