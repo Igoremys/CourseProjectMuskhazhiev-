@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/sample_routes.dart';
 import '../models/guide_route.dart';
 import '../services/route_progress_store.dart';
+import '../services/route_catalog_service.dart';
 import '../theme/app_theme.dart';
 import 'home_screen.dart';
 import 'map_screen.dart';
@@ -17,7 +18,10 @@ class AppShell extends StatefulWidget {
 
 class _AppShellState extends State<AppShell> {
   final _progressStore = RouteProgressStore();
+  final _catalogService = RouteCatalogService();
   final Set<String> _savedRouteIds = <String>{};
+  List<GuideRoute> _routes = sampleRoutes;
+  bool _loadedFromApi = false;
   late PageController _pageController;
   int _selectedIndex = 0;
   bool _isLoading = true;
@@ -27,7 +31,7 @@ class _AppShellState extends State<AppShell> {
   void initState() {
     super.initState();
     _pageController = PageController(initialPage: _selectedIndex);
-    _loadSavedRoutes();
+    _loadRoutesAndSavedState();
   }
 
   void _selectTab(int index) {
@@ -46,7 +50,17 @@ class _AppShellState extends State<AppShell> {
     _pageController = PageController(initialPage: index);
   }
 
-  Future<void> _loadSavedRoutes() async {
+  Future<void> _loadRoutesAndSavedState() async {
+    RouteCatalogResult catalog;
+    try {
+      catalog = await _catalogService.loadRoutes();
+    } catch (_) {
+      catalog = const RouteCatalogResult(
+        routes: sampleRoutes,
+        loadedFromApi: false,
+      );
+    }
+
     late final Set<String> saved;
     try {
       saved = await _progressStore.loadSavedRouteIds();
@@ -60,12 +74,21 @@ class _AppShellState extends State<AppShell> {
     }
     if (!mounted) return;
     setState(() {
+      _routes = catalog.routes;
+      _loadedFromApi = catalog.loadedFromApi;
       _savedRouteIds
         ..clear()
         ..addAll(saved);
       _loadError = null;
       _isLoading = false;
     });
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    _catalogService.close();
+    super.dispose();
   }
 
   Future<bool> _toggleSaved(GuideRoute route) async {
@@ -108,17 +131,18 @@ class _AppShellState extends State<AppShell> {
   Widget build(BuildContext context) {
     final screens = [
       HomeScreen(
-        routes: sampleRoutes,
+        routes: _routes,
         savedRouteIds: _savedRouteIds,
         onToggleSaved: _toggleSaved,
+        loadedFromApi: _loadedFromApi,
       ),
       MapScreen(
-        routes: sampleRoutes,
+        routes: _routes,
         savedRouteIds: _savedRouteIds,
         onToggleSaved: _toggleSaved,
       ),
       SavedScreen(
-        routes: sampleRoutes
+        routes: _routes
             .where((route) => _savedRouteIds.contains(route.id))
             .toList(),
         onToggleSaved: _toggleSaved,
@@ -145,7 +169,7 @@ class _AppShellState extends State<AppShell> {
                               _isLoading = true;
                               _loadError = null;
                             });
-                            _loadSavedRoutes();
+                            _loadRoutesAndSavedState();
                           },
                           child: const Text('Повторить'),
                         ),
@@ -193,11 +217,6 @@ class _AppShellState extends State<AppShell> {
     );
   }
 
-  @override
-  void dispose() {
-    _pageController.dispose();
-    super.dispose();
-  }
 }
 
 class _KeepAliveTab extends StatefulWidget {

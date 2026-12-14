@@ -5,13 +5,14 @@ from app.models import Route, Stop
 Base.metadata.create_all(bind=engine)
 db = SessionLocal()
 
-existing = db.get(Route, "stavropol-central")
-if existing is not None:
-    db.delete(existing)
-    db.flush()
+for route_id in ("stavropol-historic-centre", "stavropol-central"):
+    existing = db.get(Route, route_id)
+    if existing is not None:
+        db.delete(existing)
+        db.flush()
 
 route = Route(
-    id="stavropol-central",
+    id="stavropol-historic-centre",
     title="Центральный маршрут Ставрополя",
     description="Исторические остановки центральной части Ставрополя.",
     city="Ставрополь",
@@ -44,4 +45,4 @@ route.stops = [
 db.add(route)
 db.commit()
 db.close()
-print("Seeded route: stavropol-central")
+print("Seeded route: stavropol-historic-centre")

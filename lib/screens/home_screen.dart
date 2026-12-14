@@ -13,12 +13,14 @@ class HomeScreen extends StatelessWidget {
     required this.routes,
     required this.savedRouteIds,
     required this.onToggleSaved,
+    this.loadedFromApi = false,
     super.key,
   });
 
   final List<GuideRoute> routes;
   final Set<String> savedRouteIds;
   final Future<bool> Function(GuideRoute route) onToggleSaved;
+  final bool loadedFromApi;
 
   @override
   Widget build(BuildContext context) {
@@ -105,6 +107,30 @@ class HomeScreen extends StatelessWidget {
                         height: 1.5,
                         color: AppColors.muted,
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          loadedFromApi
+                              ? Icons.cloud_done_rounded
+                              : Icons.cloud_off_rounded,
+                          size: 14,
+                          color: AppColors.green,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          loadedFromApi
+                              ? 'Каталог обновлен с сервера'
+                              : 'Локальный каталог',
+                          style: const TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
                     const SizedBox(height: 28),
                     _FeaturedRoute(

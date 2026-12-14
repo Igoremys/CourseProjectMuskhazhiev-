@@ -4,6 +4,7 @@ import 'package:audio_guide_ar/data/sample_routes.dart';
 import 'package:audio_guide_ar/services/narration_settings.dart';
 import 'package:audio_guide_ar/services/pedestrian_route_service.dart';
 import 'package:audio_guide_ar/services/offline_map_service.dart';
+import 'package:audio_guide_ar/services/route_catalog_service.dart';
 import 'package:audio_guide_ar/models/guide_route.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
@@ -127,5 +128,36 @@ void main() {
 
     final downloaded = await OfflineMapService().downloadRoute(route: route);
     expect(downloaded, 0);
+  });
+
+  test('API route catalog merges remote metadata with local route content', () {
+    final service = RouteCatalogService();
+    addTearDown(service.close);
+    final local = sampleRoutes.first;
+    final merged = service.mergeRoute(local, {
+      'id': local.id,
+      'title': 'Маршрут из API',
+      'description': 'Описание из серверного каталога',
+      'distance_m': 6500,
+      'duration_min': 210,
+      'stops': [
+        {
+          'id': 'railway-station',
+          'latitude': 45.0555,
+          'longitude': 41.999,
+          'radius_m': 75,
+          'narration_text': 'Серверный текст остановки',
+        },
+      ],
+    });
+
+    expect(merged.title, 'Маршрут из API');
+    expect(merged.description, 'Описание из серверного каталога');
+    expect(merged.distanceKm, 6.5);
+    expect(merged.durationMinutes, 210);
+    expect(merged.stops.length, local.stops.length);
+    expect(merged.stops.first.latitude, closeTo(45.0555, 0.000001));
+    expect(merged.stops.first.radiusMeters, 75);
+    expect(merged.stops.first.description, 'Серверный текст остановки');
   });
 }
