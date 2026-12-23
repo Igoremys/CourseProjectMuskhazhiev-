@@ -2,9 +2,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/sample_routes.dart';
 import '../models/guide_route.dart';
+import '../navigation/app_page_route.dart';
 import '../services/route_progress_store.dart';
 import '../services/route_catalog_service.dart';
 import '../theme/app_theme.dart';
+import 'account_screen.dart';
 import 'home_screen.dart';
 import 'map_screen.dart';
 import 'saved_screen.dart';
@@ -88,6 +90,7 @@ class _AppShellState extends State<AppShell> {
   void dispose() {
     _pageController.dispose();
     _catalogService.close();
+    _progressStore.close();
     super.dispose();
   }
 
@@ -127,6 +130,31 @@ class _AppShellState extends State<AppShell> {
     return true;
   }
 
+  Future<void> _refreshRoutes() async {
+    try {
+      final catalog = await _catalogService.loadRoutes();
+      if (!mounted) return;
+      setState(() {
+        _routes = catalog.routes;
+        _loadedFromApi = catalog.loadedFromApi;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Не удалось обновить маршруты: $error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  void _openAccount() {
+    Navigator.of(context).push(
+      appPageRoute<void>((_) => AccountScreen(onRoutesChanged: _refreshRoutes)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final screens = [
@@ -134,6 +162,7 @@ class _AppShellState extends State<AppShell> {
         routes: _routes,
         savedRouteIds: _savedRouteIds,
         onToggleSaved: _toggleSaved,
+        onOpenAccount: _openAccount,
         loadedFromApi: _loadedFromApi,
       ),
       MapScreen(
@@ -155,28 +184,28 @@ class _AppShellState extends State<AppShell> {
               child: CircularProgressIndicator(color: AppColors.green),
             )
           : _loadError != null
-              ? Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(_loadError!, textAlign: TextAlign.center),
-                        const SizedBox(height: 12),
-                        FilledButton(
-                          onPressed: () {
-                            setState(() {
-                              _isLoading = true;
-                              _loadError = null;
-                            });
-                            _loadRoutesAndSavedState();
-                          },
-                          child: const Text('Повторить'),
-                        ),
-                      ],
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_loadError!, textAlign: TextAlign.center),
+                    const SizedBox(height: 12),
+                    FilledButton(
+                      onPressed: () {
+                        setState(() {
+                          _isLoading = true;
+                          _loadError = null;
+                        });
+                        _loadRoutesAndSavedState();
+                      },
+                      child: const Text('Повторить'),
                     ),
-                  ),
-                )
+                  ],
+                ),
+              ),
+            )
           : PageView(
               controller: _pageController,
               physics: const NeverScrollableScrollPhysics(),
@@ -216,7 +245,6 @@ class _AppShellState extends State<AppShell> {
       ),
     );
   }
-
 }
 
 class _KeepAliveTab extends StatefulWidget {

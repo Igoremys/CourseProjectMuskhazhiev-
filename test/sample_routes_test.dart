@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:audio_guide_ar/data/sample_routes.dart';
 import 'package:audio_guide_ar/services/narration_settings.dart';
 import 'package:audio_guide_ar/services/pedestrian_route_service.dart';
@@ -17,7 +19,10 @@ void main() {
     for (final route in sampleRoutes) {
       expect(route.distanceKm, greaterThan(0));
       expect(route.stops, isNotEmpty);
-      expect(route.stops.map((stop) => stop.id).toSet().length, route.stops.length);
+      expect(
+        route.stops.map((stop) => stop.id).toSet().length,
+        route.stops.length,
+      );
       expect(route.sourceUrl, contains('tourister.ru'));
       for (final stop in route.stops) {
         expect(stop.latitude, inInclusiveRange(-90, 90));
@@ -26,16 +31,24 @@ void main() {
     }
   });
 
-  test('the central walk follows the article from the station to the cathedral', () {
-    final centralRoute = sampleRoutes.first;
-    expect(centralRoute.stops.first.id, 'railway-station');
-    expect(centralRoute.stops[2].id, 'tiflis-gates');
-    expect(centralRoute.stops[6].id, 'soldier-square');
-    expect(centralRoute.stops[centralRoute.stops.length - 2].id, 'andrew-cathedral');
-    expect(centralRoute.stops.last.id, 'komsomol-pond');
-    expect(centralRoute.stops.last.latitude, closeTo(45.0500186, 0.000001));
-    expect(centralRoute.stops.last.longitude, closeTo(41.9551631, 0.000001));
-  });
+  test(
+    'the central walk follows the article from the station to the cathedral',
+    () {
+      final centralRoute = sampleRoutes.first;
+      expect(centralRoute.stops.first.id, 'railway-station');
+      expect(centralRoute.stops.first.latitude, closeTo(45.0554891, 0.000001));
+      expect(centralRoute.stops.first.longitude, closeTo(42.0000896, 0.000001));
+      expect(centralRoute.stops[2].id, 'tiflis-gates');
+      expect(centralRoute.stops[6].id, 'soldier-square');
+      expect(
+        centralRoute.stops[centralRoute.stops.length - 2].id,
+        'andrew-cathedral',
+      );
+      expect(centralRoute.stops.last.id, 'komsomol-pond');
+      expect(centralRoute.stops.last.latitude, closeTo(45.0500186, 0.000001));
+      expect(centralRoute.stops.last.longitude, closeTo(41.9551631, 0.000001));
+    },
+  );
 
   test('the nature itinerary warns that distant points require transport', () {
     final natureRoute = sampleRoutes.last;
@@ -83,12 +96,15 @@ void main() {
     expect(voice.networkRequired, isFalse);
   });
 
-  test('speech rate uses a browser-friendly default and preserves native rates', () {
-    expect(normalizeSpeechRate(0.44, isWeb: true), 0.9);
-    expect(normalizeSpeechRate(null, isWeb: true), 0.9);
-    expect(normalizeSpeechRate(0.44, isWeb: false), 0.44);
-    expect(normalizeSpeechRate(0.9, isWeb: false), 0.6);
-  });
+  test(
+    'speech rate uses a browser-friendly default and preserves native rates',
+    () {
+      expect(normalizeSpeechRate(0.44, isWeb: true), 0.9);
+      expect(normalizeSpeechRate(null, isWeb: true), 0.9);
+      expect(normalizeSpeechRate(0.44, isWeb: false), 0.44);
+      expect(normalizeSpeechRate(0.9, isWeb: false), 0.6);
+    },
+  );
 
   test('pedestrian routing decodes GeoJSON coordinates in latitude-longitude order', () {
     final route = PedestrianRouteService.decodeResponse(
@@ -112,23 +128,26 @@ void main() {
     );
   });
 
-  test('offline map preparation returns zero for a route without stops', () async {
-    const route = GuideRoute(
-      id: 'empty',
-      title: 'Empty',
-      subtitle: 'Test route',
-      description: 'Test',
-      distanceKm: 1,
-      durationMinutes: 10,
-      category: 'Test',
-      colorValue: 0xFF37886F,
-      icon: Icons.route,
-      stops: [],
-    );
+  test(
+    'offline map preparation returns zero for a route without stops',
+    () async {
+      const route = GuideRoute(
+        id: 'empty',
+        title: 'Empty',
+        subtitle: 'Test route',
+        description: 'Test',
+        distanceKm: 1,
+        durationMinutes: 10,
+        category: 'Test',
+        colorValue: 0xFF37886F,
+        icon: Icons.route,
+        stops: [],
+      );
 
-    final downloaded = await OfflineMapService().downloadRoute(route: route);
-    expect(downloaded, 0);
-  });
+      final downloaded = await OfflineMapService().downloadRoute(route: route);
+      expect(downloaded, 0);
+    },
+  );
 
   test('API route catalog merges remote metadata with local route content', () {
     final service = RouteCatalogService();
@@ -160,4 +179,19 @@ void main() {
     expect(merged.stops.first.radiusMeters, 75);
     expect(merged.stops.first.description, 'Серверный текст остановки');
   });
+
+  test(
+    'API route catalog does not restore routes deleted on the server',
+    () async {
+      final service = RouteCatalogService(
+        client: MockClient((_) async => http.Response('[]', 200)),
+      );
+      addTearDown(service.close);
+
+      final result = await service.loadRoutes();
+
+      expect(result.loadedFromApi, isTrue);
+      expect(result.routes, isEmpty);
+    },
+  );
 }

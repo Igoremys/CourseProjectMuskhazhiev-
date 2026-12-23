@@ -3,19 +3,19 @@ import json
 import os
 import re
 import uuid
-from datetime import datetime
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, UploadFile, File, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from sqlalchemy import select
-from sqlalchemy import inspect, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from .auth import create_access_token, get_current_user, hash_password, require_editor, verify_password
-from .db import Base, engine, get_db
-from .models import MediaAsset, Route, RouteProgress, Stop, User
+from .auth import create_access_token, get_current_user, hash_password, require_admin, verify_password
+from .db import get_db
+from .models import MediaAsset, Route, RouteProgress, Stop, User, utc_now
 from .schemas import (
     LoginRequest,
     MediaOut,
@@ -28,6 +28,7 @@ from .schemas import (
     StopCreate,
     StopUpdate,
     TokenOut,
+    UserRegistrationRequest,
 )
 
 
@@ -35,44 +36,6 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 MEDIA_DIR = Path(os.getenv("MEDIA_DIR", BASE_DIR / "media"))
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(50 * 1024 * 1024)))
 MEDIA_DIR.mkdir(parents=True, exist_ok=True)
-
-app = FastAPI(
-    title="Путевод API",
-    version="2.0.0",
-    description="Каталог маршрутов, медиа-файлы, офлайн-манифесты и прогресс аудиогида.",
-)
-
-allowed_origins = os.getenv("CORS_ORIGINS", "*").split(",")
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[origin.strip() for origin in allowed_origins],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-Base.metadata.create_all(bind=engine)
-
-
-def ensure_runtime_schema() -> None:
-    if engine.dialect.name != "sqlite":
-        return
-    inspector = inspect(engine)
-    if "routes" not in inspector.get_table_names():
-        return
-    route_columns = {column["name"] for column in inspector.get_columns("routes")}
-    if "updated_at" not in route_columns:
-        with engine.begin() as connection:
-            connection.execute(
-                text(
-                    "ALTER TABLE routes ADD COLUMN updated_at DATETIME "
-                    "NOT NULL DEFAULT CURRENT_TIMESTAMP"
-                )
-            )
-
-
-ensure_runtime_schema()
-
 
 def sort_stops(route: Route) -> None:
     route.stops.sort(key=lambda stop: stop.sequence_no)
@@ -86,12 +49,19 @@ def route_with_stops(db: Session, route_id: str) -> Route | None:
     )
 
 
-@app.on_event("startup")
 def ensure_editor():
+    secret = os.getenv("JWT_SECRET", "")
+    password = os.getenv("EDITOR_PASSWORD", "")
+    if len(secret) < 32 or secret.lower().startswith(
+        ("change-me", "replace-with", "secret")
+    ):
+        raise RuntimeError("Set JWT_SECRET to a unique secret of at least 32 characters")
+    if len(password) < 16 or password.lower().startswith("replace-with"):
+        raise RuntimeError("Set EDITOR_PASSWORD to a password of at least 16 characters")
+
     db = next(get_db())
     try:
         username = os.getenv("EDITOR_USERNAME", "editor")
-        password = os.getenv("EDITOR_PASSWORD", "change-me")
         user = db.scalar(select(User).where(User.username == username))
         if user is None:
             db.add(
@@ -107,6 +77,33 @@ def ensure_editor():
         db.close()
 
 
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    ensure_editor()
+    yield
+
+
+app = FastAPI(
+    title="Путевод API",
+    version="2.0.0",
+    description="Каталог маршрутов, медиа-файлы, офлайн-манифесты и прогресс аудиогида.",
+    lifespan=lifespan,
+)
+
+allowed_origins = os.getenv(
+    "CORS_ORIGINS",
+    "http://localhost:8080,http://127.0.0.1:8080,"
+    "http://localhost:8090,http://127.0.0.1:8090",
+).split(",")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[origin.strip() for origin in allowed_origins if origin.strip()],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "audio-guide-api"}
@@ -118,7 +115,8 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     if (
         user is None
         and payload.username == os.getenv("EDITOR_USERNAME", "editor")
-        and payload.password == os.getenv("EDITOR_PASSWORD", "change-me")
+        and payload.password == os.getenv("EDITOR_PASSWORD")
+        and len(payload.password) >= 16
     ):
         user = User(
             id=str(uuid.uuid4()),
@@ -129,7 +127,55 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
         db.add(user)
         db.commit()
         db.refresh(user)
-    if user is None or not verify_password(payload.password, user.password_hash):
+    if (
+        user is None
+        or user.role != "admin"
+        or not verify_password(payload.password, user.password_hash)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid username or password",
+        )
+    return TokenOut(access_token=create_access_token(user.username, user.role))
+
+
+@app.post("/api/v1/auth/register", response_model=TokenOut, status_code=201)
+def register_user(payload: UserRegistrationRequest, db: Session = Depends(get_db)):
+    if db.scalar(select(User).where(User.username == payload.username)):
+        raise HTTPException(status_code=409, detail="Username is already registered")
+
+    user = User(
+        id=str(uuid.uuid4()),
+        username=payload.username,
+        password_hash=hash_password(payload.password),
+        role="user",
+        auth_provider="password",
+        display_name=payload.display_name,
+    )
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        if db.scalar(select(User).where(User.username == payload.username)):
+            raise HTTPException(
+                status_code=409,
+                detail="Username is already registered",
+            ) from error
+        raise
+
+    return TokenOut(access_token=create_access_token(user.username, user.role))
+
+
+@app.post("/api/v1/auth/user-login", response_model=TokenOut)
+def login_user(payload: LoginRequest, db: Session = Depends(get_db)):
+    user = db.scalar(select(User).where(User.username == payload.username))
+    if (
+        user is None
+        or user.role != "user"
+        or user.auth_provider != "password"
+        or not verify_password(payload.password, user.password_hash)
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",
@@ -139,7 +185,13 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
 
 @app.get("/api/v1/me")
 def me(user: User = Depends(get_current_user)):
-    return {"id": user.id, "username": user.username, "role": user.role}
+    return {
+        "id": user.id,
+        "username": user.username,
+        "display_name": user.display_name or user.username,
+        "role": user.role,
+        "auth_provider": user.auth_provider,
+    }
 
 
 @app.get("/api/v1/routes", response_model=list[RouteOut])
@@ -183,9 +235,9 @@ def get_route(route_id: str, db: Session = Depends(get_db)):
 def create_route(
     payload: RouteCreate,
     db: Session = Depends(get_db),
-    editor: User = Depends(require_editor),
+    admin: User = Depends(require_admin),
 ):
-    del editor
+    del admin
     if db.scalar(select(Route).where(Route.id == payload.id)):
         raise HTTPException(status_code=409, detail="Route id already exists")
 
@@ -230,16 +282,16 @@ def update_route(
     route_id: str,
     payload: RouteUpdate,
     db: Session = Depends(get_db),
-    editor: User = Depends(require_editor),
+    admin: User = Depends(require_admin),
 ):
-    del editor
+    del admin
     route = route_with_stops(db, route_id)
     if route is None:
         raise HTTPException(status_code=404, detail="Route not found")
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(route, field, value)
     route.version += 1
-    route.updated_at = datetime.utcnow()
+    route.updated_at = utc_now()
     db.commit()
     db.refresh(route)
     sort_stops(route)
@@ -250,9 +302,9 @@ def update_route(
 def delete_route(
     route_id: str,
     db: Session = Depends(get_db),
-    editor: User = Depends(require_editor),
+    admin: User = Depends(require_admin),
 ):
-    del editor
+    del admin
     route = route_with_stops(db, route_id)
     if route is None:
         raise HTTPException(status_code=404, detail="Route not found")
@@ -266,9 +318,9 @@ def add_stop(
     route_id: str,
     payload: StopCreate,
     db: Session = Depends(get_db),
-    editor: User = Depends(require_editor),
+    admin: User = Depends(require_admin),
 ):
-    del editor
+    del admin
     route = route_with_stops(db, route_id)
     if route is None:
         raise HTTPException(status_code=404, detail="Route not found")
@@ -306,9 +358,9 @@ def update_stop(
     stop_id: str,
     payload: StopUpdate,
     db: Session = Depends(get_db),
-    editor: User = Depends(require_editor),
+    admin: User = Depends(require_admin),
 ):
-    del editor
+    del admin
     route = route_with_stops(db, route_id)
     if route is None:
         raise HTTPException(status_code=404, detail="Route not found")
@@ -341,9 +393,9 @@ def delete_stop(
     route_id: str,
     stop_id: str,
     db: Session = Depends(get_db),
-    editor: User = Depends(require_editor),
+    admin: User = Depends(require_admin),
 ):
-    del editor
+    del admin
     route = route_with_stops(db, route_id)
     if route is None:
         raise HTTPException(status_code=404, detail="Route not found")
@@ -365,9 +417,9 @@ async def upload_media(
     language_code: str = "ru",
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    editor: User = Depends(require_editor),
+    admin: User = Depends(require_admin),
 ):
-    del editor
+    del admin
     route = route_with_stops(db, route_id)
     if route is None:
         raise HTTPException(status_code=404, detail="Route not found")
@@ -452,9 +504,9 @@ def download_media(media_id: str, db: Session = Depends(get_db)):
 def delete_media(
     media_id: str,
     db: Session = Depends(get_db),
-    editor: User = Depends(require_editor),
+    admin: User = Depends(require_admin),
 ):
-    del editor
+    del admin
     media = db.scalar(select(MediaAsset).where(MediaAsset.id == media_id))
     if media is None:
         raise HTTPException(status_code=404, detail="Media not found")
@@ -518,7 +570,7 @@ def update_progress(payload: ProgressUpdate, db: Session = Depends(get_db)):
     else:
         progress.completed_stop_ids = completed
         progress.last_stop_id = payload.last_stop_id
-        progress.updated_at = datetime.utcnow()
+        progress.updated_at = utc_now()
     db.commit()
     db.refresh(progress)
     return ProgressOut(

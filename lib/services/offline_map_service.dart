@@ -3,15 +3,17 @@ import 'dart:math' as math;
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 import '../models/guide_route.dart';
+import 'map_tile_config.dart';
+import 'map_tile_cache_manager.dart';
 
 class OfflineMapService {
-  static const _tileUrl = 'https://tile.openstreetmap.org';
-  BaseCacheManager? _cacheManager;
+  final BaseCacheManager? _providedCacheManager;
 
-  OfflineMapService({this._cacheManager});
+  OfflineMapService({BaseCacheManager? cacheManager})
+    : _providedCacheManager = cacheManager;
 
-  BaseCacheManager get _activeCacheManager =>
-      _cacheManager ??= DefaultCacheManager();
+  BaseCacheManager get _cacheManager =>
+      _providedCacheManager ?? MapTileCacheManager.instance;
 
   Future<int> downloadRoute({
     required GuideRoute route,
@@ -19,6 +21,13 @@ class OfflineMapService {
     int maxTiles = 700,
   }) async {
     if (route.stops.isEmpty) return 0;
+    final tileUrlTemplate = MapTileConfig.offlineUrlTemplate;
+    if (tileUrlTemplate == null) {
+      throw StateError(
+        'Configure an HTTPS tile provider that permits offline downloads '
+        'with MAP_TILE_URL_TEMPLATE.',
+      );
+    }
 
     var minLatitude = route.stops.first.latitude;
     var maxLatitude = route.stops.first.latitude;
@@ -56,17 +65,16 @@ class OfflineMapService {
           final maxIndex = (1 << zoom) - 1;
           if (x > maxIndex || y > maxIndex) continue;
 
-          final url = '$_tileUrl/$zoom/$x/$y.png';
-          try {
-            await _activeCacheManager.downloadFile(
-              url,
-              key: 'osm_$zoom-$x-$y',
-              authHeaders: const {'User-Agent': 'com.example.audio_guide_ar'},
-            );
-            downloaded++;
-          } catch (_) {
-            // Keep the remaining route tiles usable and report the successful count.
-          }
+          final url = tileUrlTemplate
+              .replaceAll('{z}', '$zoom')
+              .replaceAll('{x}', '$x')
+              .replaceAll('{y}', '$y');
+          await _cacheManager.downloadFile(
+            url,
+            key: MapTileConfig.cacheKeyFor(url),
+            authHeaders: const {'User-Agent': MapTileConfig.userAgent},
+          );
+          downloaded++;
         }
       }
     }
@@ -80,13 +88,14 @@ class OfflineMapService {
   }) {
     final scale = 1 << zoom;
     final x = ((longitude + 180) / 360 * scale).floor();
-    final sinLatitude =
-        math.sin(latitude * math.pi / 180).clamp(-1.0, 1.0).toDouble();
-    final y = ((1 -
-                math.log((1 + sinLatitude) / (1 - sinLatitude)) /
-                    (4 * math.pi)) *
-            scale)
-        .floor();
+    final sinLatitude = math
+        .sin(latitude * math.pi / 180)
+        .clamp(-1.0, 1.0)
+        .toDouble();
+    final y =
+        ((1 - math.log((1 + sinLatitude) / (1 - sinLatitude)) / (4 * math.pi)) *
+                scale)
+            .floor();
     return _TileCoordinate(x, y);
   }
 }

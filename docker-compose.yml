@@ -3,11 +3,12 @@ services:
     build:
       context: ./backend
     environment:
-      DATABASE_URL: postgresql+psycopg://audio_guide:audio_guide@postgres:5432/audio_guide
+      DATABASE_URL: "postgresql+psycopg://audio_guide:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/audio_guide"
       MEDIA_DIR: /app/media
-      JWT_SECRET: change-this-production-secret
-      EDITOR_USERNAME: editor
-      EDITOR_PASSWORD: change-me
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      EDITOR_USERNAME: ${EDITOR_USERNAME:-editor}
+      EDITOR_PASSWORD: ${EDITOR_PASSWORD:?Set EDITOR_PASSWORD in .env}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080,http://localhost:8090,http://127.0.0.1:8090}
     ports:
       - "8000:8000"
     volumes:
@@ -21,9 +22,9 @@ services:
     environment:
       POSTGRES_DB: audio_guide
       POSTGRES_USER: audio_guide
-      POSTGRES_PASSWORD: audio_guide
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -32,6 +33,22 @@ services:
       timeout: 5s
       retries: 10
 
+  map-tiles:
+    image: overv/openstreetmap-tile-server:2.3.0
+    profiles: ["maps"]
+    command: run
+    ports:
+      - "8081:80"
+    environment:
+      ALLOW_CORS: enabled
+    volumes:
+      - ./map-data/north-caucasus-fed-district-latest.osm.pbf:/data/region.osm.pbf:ro
+      - osm-database:/data/database
+      - osm-rendered-tiles:/data/tiles
+    shm_size: 192m
+
 volumes:
   postgres-data:
   api-media:
+  osm-database:
+  osm-rendered-tiles:

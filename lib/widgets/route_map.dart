@@ -5,18 +5,23 @@ import 'package:latlong2/latlong.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 
 import '../models/guide_route.dart';
+import '../services/map_tile_config.dart';
+import '../services/map_tile_cache_manager.dart';
 import '../services/pedestrian_route_service.dart';
 import '../theme/app_theme.dart';
 
 class CachedTileProvider extends TileProvider {
-  CachedTileProvider() : super(headers: const {'User-Agent': 'com.example.audio_guide_ar'});
+  CachedTileProvider()
+    : super(headers: const {'User-Agent': MapTileConfig.userAgent});
 
   @override
   ImageProvider getImage(TileCoordinates coordinates, TileLayer options) {
     final url = getTileUrl(coordinates, options);
     return CachedNetworkImageProvider(
       url,
+      cacheKey: MapTileConfig.cacheKeyFor(url),
       headers: headers,
+      cacheManager: MapTileCacheManager.instance,
     );
   }
 }
@@ -137,7 +142,11 @@ class _RouteMapState extends State<RouteMap> {
               shape: BoxShape.circle,
               border: Border.all(color: Colors.white, width: 3),
               boxShadow: const [
-                BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 3)),
+                BoxShadow(
+                  color: Colors.black26,
+                  blurRadius: 8,
+                  offset: Offset(0, 3),
+                ),
               ],
             ),
           ),
@@ -162,7 +171,8 @@ class _RouteMapState extends State<RouteMap> {
               initialZoom: 15,
               minZoom: 12,
               maxZoom: 18,
-              initialCameraFit: widget.userPosition == null && mapPoints.length > 1
+              initialCameraFit:
+                  widget.userPosition == null && mapPoints.length > 1
                   ? CameraFit.coordinates(
                       coordinates: mapPoints,
                       padding: const EdgeInsets.all(54),
@@ -172,7 +182,7 @@ class _RouteMapState extends State<RouteMap> {
             ),
             children: [
               TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+                urlTemplate: MapTileConfig.onlineUrlTemplate,
                 userAgentPackageName: 'com.example.audio_guide_ar',
                 tileProvider: CachedTileProvider(),
               ),
@@ -225,8 +235,8 @@ class _RouteMapState extends State<RouteMap> {
                               _routingError != null
                                   ? Icons.refresh_rounded
                                   : route.isWalkingRoute
-                                      ? Icons.directions_walk_rounded
-                                      : Icons.directions_transit_rounded,
+                                  ? Icons.directions_walk_rounded
+                                  : Icons.directions_transit_rounded,
                               size: 16,
                               color: AppColors.green,
                             ),
@@ -251,19 +261,19 @@ class _RouteMapState extends State<RouteMap> {
               ),
             ),
           ),
-          const Positioned(
+          Positioned(
             right: 7,
             bottom: 3,
             child: DecoratedBox(
-              decoration: BoxDecoration(
+              decoration: const BoxDecoration(
                 color: Colors.white70,
                 borderRadius: BorderRadius.all(Radius.circular(4)),
               ),
               child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                 child: Text(
-                  '© OpenStreetMap contributors',
-                  style: TextStyle(fontSize: 9, color: AppColors.ink),
+                  MapTileConfig.attribution,
+                  style: const TextStyle(fontSize: 9, color: AppColors.ink),
                 ),
               ),
             ),
@@ -309,7 +319,11 @@ class _StopMarker extends StatelessWidget {
           shape: BoxShape.circle,
           border: Border.all(color: Colors.white, width: 3),
           boxShadow: const [
-            BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 3)),
+            BoxShadow(
+              color: Colors.black26,
+              blurRadius: 8,
+              offset: Offset(0, 3),
+            ),
           ],
         ),
         alignment: Alignment.center,

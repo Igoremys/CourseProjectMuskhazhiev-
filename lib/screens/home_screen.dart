@@ -13,6 +13,7 @@ class HomeScreen extends StatelessWidget {
     required this.routes,
     required this.savedRouteIds,
     required this.onToggleSaved,
+    required this.onOpenAccount,
     this.loadedFromApi = false,
     super.key,
   });
@@ -20,11 +21,12 @@ class HomeScreen extends StatelessWidget {
   final List<GuideRoute> routes;
   final Set<String> savedRouteIds;
   final Future<bool> Function(GuideRoute route) onToggleSaved;
+  final VoidCallback onOpenAccount;
   final bool loadedFromApi;
 
   @override
   Widget build(BuildContext context) {
-    final featured = routes.first;
+    final featured = routes.isEmpty ? null : routes.first;
     return SafeArea(
       child: Center(
         child: ConstrainedBox(
@@ -66,6 +68,17 @@ class HomeScreen extends StatelessWidget {
                           ],
                         ),
                         const Spacer(),
+                        IconButton(
+                          tooltip: 'Аккаунт',
+                          onPressed: onOpenAccount,
+                          icon: const Icon(Icons.account_circle_outlined),
+                          style: IconButton.styleFrom(
+                            foregroundColor: AppColors.ink,
+                            backgroundColor: Colors.white,
+                            side: const BorderSide(color: AppColors.line),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
                         IconButton(
                           tooltip: 'Голос рассказчика',
                           onPressed: () => _openVoiceSettings(context),
@@ -133,12 +146,18 @@ class HomeScreen extends StatelessWidget {
                       ],
                     ),
                     const SizedBox(height: 28),
-                    _FeaturedRoute(
-                      route: featured,
-                      onTap: () => _openRoute(context, featured),
-                    ),
-                    const SizedBox(height: 16),
-                    _ElephantNote(onTap: () => _openRoute(context, featured)),
+                    if (featured != null) ...[
+                      _FeaturedRoute(
+                        route: featured,
+                        onTap: () => _openRoute(context, featured),
+                      ),
+                    ] else ...[
+                      const Text(
+                        'Пока нет маршрутов. Администратор может добавить их '
+                        'в разделе аккаунта.',
+                        style: TextStyle(color: AppColors.muted, height: 1.5),
+                      ),
+                    ],
                     const SizedBox(height: 34),
                     Row(
                       children: [
@@ -169,7 +188,7 @@ class HomeScreen extends StatelessWidget {
                         child: RouteCard(
                           route: route,
                           saved: savedRouteIds.contains(route.id),
-                          useHero: route.id != featured.id,
+                          useHero: route.id != featured?.id,
                           onTap: () => _openRoute(context, route),
                           onSaveTap: () {
                             onToggleSaved(route);
@@ -366,79 +385,6 @@ class _FeaturedRoute extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ElephantNote extends StatelessWidget {
-  const _ElephantNote({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.mint,
-      borderRadius: BorderRadius.circular(16),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
-        child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 40,
-                height: 40,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: AppColors.canvas,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Center(
-                    child: Icon(
-                      Icons.pets_outlined,
-                      color: AppColors.green,
-                      size: 21,
-                    ),
-                  ),
-                ),
-              ),
-              SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Ставрополье — родина слонов',
-                      style: TextStyle(
-                        color: AppColors.ink,
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    SizedBox(height: 4),
-                    Text(
-                      'Узнайте о древних находках в краеведческом музее.',
-                      style: TextStyle(
-                        color: AppColors.muted,
-                        fontSize: 11,
-                        height: 1.35,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(width: 8),
-              Icon(
-                Icons.arrow_forward_rounded,
-                color: AppColors.green,
-                size: 17,
-              ),
-            ],
-          ),
         ),
       ),
     );

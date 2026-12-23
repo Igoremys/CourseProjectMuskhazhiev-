@@ -14,10 +14,7 @@ class RouteCatalogException implements Exception {
 }
 
 class RouteCatalogResult {
-  const RouteCatalogResult({
-    required this.routes,
-    required this.loadedFromApi,
-  });
+  const RouteCatalogResult({required this.routes, required this.loadedFromApi});
 
   final List<GuideRoute> routes;
   final bool loadedFromApi;
@@ -25,7 +22,7 @@ class RouteCatalogResult {
 
 class RouteCatalogService {
   RouteCatalogService({http.Client? client})
-      : _client = client ?? http.Client();
+    : _client = client ?? http.Client();
 
   static const Duration _timeout = Duration(seconds: 4);
   final http.Client _client;
@@ -33,10 +30,7 @@ class RouteCatalogService {
   static List<String> get baseUrls {
     const configured = String.fromEnvironment('API_BASE_URL');
     if (configured.isNotEmpty) return [configured];
-    return const [
-      'http://127.0.0.1:8000',
-      'http://10.0.2.2:8000',
-    ];
+    return const ['http://127.0.0.1:8000', 'http://10.0.2.2:8000'];
   }
 
   Future<RouteCatalogResult> loadRoutes() async {
@@ -54,32 +48,23 @@ class RouteCatalogService {
             .whereType<Map>()
             .map((item) => Map<String, dynamic>.from(item))
             .toList();
-        if (apiRoutes.isEmpty) continue;
 
-        final remoteIds = apiRoutes
-            .map((item) => item['id']?.toString())
-            .whereType<String>()
-            .toSet();
-
-        final routes = sampleRoutes.map((local) {
-          final remote = apiRoutes
-              .cast<Map<String, dynamic>?>()
-              .firstWhere(
-                (item) => item?['id']?.toString() == local.id,
-                orElse: () => null,
-              );
-          if (remote == null) return local;
-          return mergeRoute(local, remote);
-        }).toList();
-
+        final routes = <GuideRoute>[];
         for (final remote in apiRoutes) {
           final id = remote['id']?.toString();
-          if (id == null ||
-              remoteIds.contains(id) &&
-                  sampleRoutes.any((route) => route.id == id)) {
-            continue;
+          if (id == null) continue;
+          GuideRoute? local;
+          for (final candidate in sampleRoutes) {
+            if (candidate.id == id) {
+              local = candidate;
+              break;
+            }
           }
-          routes.add(convertRemoteRoute(remote));
+          if (local == null) {
+            routes.add(convertRemoteRoute(remote));
+          } else {
+            routes.add(mergeRoute(local, remote));
+          }
         }
 
         return RouteCatalogResult(routes: routes, loadedFromApi: true);
@@ -88,10 +73,7 @@ class RouteCatalogService {
       }
     }
 
-    return const RouteCatalogResult(
-      routes: sampleRoutes,
-      loadedFromApi: false,
-    );
+    return const RouteCatalogResult(routes: sampleRoutes, loadedFromApi: false);
   }
 
   GuideRoute mergeRoute(GuideRoute local, Map<String, dynamic> remote) {
@@ -146,7 +128,8 @@ class RouteCatalogService {
     if (remoteStops is List) {
       for (final item in remoteStops.whereType<Map>()) {
         final stop = Map<String, dynamic>.from(item);
-        final sequence = (stop['sequence_no'] as num?)?.toInt() ?? stops.length + 1;
+        final sequence =
+            (stop['sequence_no'] as num?)?.toInt() ?? stops.length + 1;
         stops.add(
           GuideStop(
             id: stop['id']?.toString() ?? 'stop-$sequence',
@@ -156,8 +139,8 @@ class RouteCatalogService {
             latitude: (stop['latitude'] as num?)?.toDouble() ?? 45.043,
             longitude: (stop['longitude'] as num?)?.toDouble() ?? 41.972,
             minutes: 10,
-            radiusMeters:
-                ((stop['radius_m'] as num?)?.toDouble() ?? 50).toDouble(),
+            radiusMeters: ((stop['radius_m'] as num?)?.toDouble() ?? 50)
+                .toDouble(),
           ),
         );
       }

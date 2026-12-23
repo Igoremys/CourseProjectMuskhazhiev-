@@ -5,6 +5,7 @@ import '../models/guide_route.dart';
 import '../navigation/app_page_route.dart';
 import '../services/narration_settings.dart';
 import '../services/pedestrian_route_service.dart';
+import '../services/route_offline_content_service.dart';
 import '../services/route_progress_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/route_map.dart';
@@ -31,11 +32,14 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   final _speech = FlutterTts();
   final _pedestrianRouteService = PedestrianRouteService();
   final _progressStore = RouteProgressStore();
+  final _offlineContentService = RouteOfflineContentService();
   final _narrationSettings = NarrationSettingsStore();
   final Set<String> _completedStops = <String>{};
   bool _saved = false;
   String? _speakingStopId;
   double? _routedDistanceKm;
+  bool _isDownloadingOfflineContent = false;
+  String? _offlineContentStatus;
 
   @override
   void initState() {
@@ -53,8 +57,9 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
 
   Future<void> _loadRoutedDistance() async {
     try {
-      final pedestrianRoute =
-          await _pedestrianRouteService.getRoute(widget.route.stops);
+      final pedestrianRoute = await _pedestrianRouteService.getRoute(
+        widget.route.stops,
+      );
       if (!mounted) return;
       setState(() => _routedDistanceKm = pedestrianRoute.distanceKm);
     } catch (error, stackTrace) {
@@ -63,13 +68,23 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   }
 
   Future<void> _loadProgress() async {
-    final completed = await _progressStore.loadCompletedStops(widget.route.id);
-    if (!mounted) return;
-    setState(() {
-      _completedStops
-        ..clear()
-        ..addAll(completed);
-    });
+    try {
+      final completed = await _progressStore.loadCompletedStops(
+        widget.route.id,
+      );
+      if (!mounted) return;
+      setState(() {
+        _completedStops
+          ..clear()
+          ..addAll(completed);
+      });
+    } on Object catch (error, stackTrace) {
+      debugPrint('Route progress could not be loaded: $error\n$stackTrace');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Не удалось загрузить прогресс: $error')),
+      );
+    }
   }
 
   Future<void> _toggleSaved() async {
@@ -81,7 +96,20 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   Future<void> _toggleStop(GuideStop stop) async {
     final next = !_completedStops.contains(stop.id);
     try {
-      await _progressStore.setStopCompleted(widget.route.id, stop.id, next);
+      final synced = await _progressStore.setStopCompleted(
+        widget.route.id,
+        stop.id,
+        next,
+      );
+      if (!synced && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Прогресс сохранён на устройстве; синхронизация ожидает подключения.',
+            ),
+          ),
+        );
+      }
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -153,6 +181,35 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
     if (mounted) setState(() => _speakingStopId = null);
   }
 
+  Future<void> _downloadOfflineContent() async {
+    setState(() {
+      _isDownloadingOfflineContent = true;
+      _offlineContentStatus = null;
+    });
+    try {
+      final result = await _offlineContentService.downloadRoute(
+        widget.route.id,
+      );
+      if (!mounted) return;
+      final megabytes = result.totalBytes / (1024 * 1024);
+      setState(() {
+        _offlineContentStatus = result.assets.isEmpty
+            ? 'Для маршрута пока нет медиафайлов в API.'
+            : 'Сохранено офлайн: ${result.assets.length} файлов '
+                  '(${megabytes.toStringAsFixed(1)} МБ).';
+      });
+    } on Object catch (error, stackTrace) {
+      debugPrint('Offline route media download failed: $error\n$stackTrace');
+      if (!mounted) return;
+      setState(() {
+        _offlineContentStatus =
+            'Не удалось скачать медиа. Проверьте подключение и повторите.';
+      });
+    } finally {
+      if (mounted) setState(() => _isDownloadingOfflineContent = false);
+    }
+  }
+
   void _openAr(GuideStop stop) {
     Navigator.of(context).push(
       appPageRoute<void>((_) => ArScreen(route: widget.route, stop: stop)),
@@ -162,6 +219,8 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
   @override
   void dispose() {
     _speech.stop();
+    _progressStore.close();
+    _offlineContentService.close();
     super.dispose();
   }
 
@@ -269,6 +328,34 @@ class _RouteDetailScreenState extends State<RouteDetailScreen> {
                       ),
                     ),
                     const SizedBox(height: 21),
+                    OutlinedButton.icon(
+                      onPressed: _isDownloadingOfflineContent
+                          ? null
+                          : _downloadOfflineContent,
+                      icon: _isDownloadingOfflineContent
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.download_for_offline_outlined),
+                      label: Text(
+                        _isDownloadingOfflineContent
+                            ? 'Загрузка медиа...'
+                            : 'Скачать медиа маршрута офлайн',
+                      ),
+                    ),
+                    if (_offlineContentStatus != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        _offlineContentStatus!,
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
                     Row(
                       children: [
                         const Expanded(

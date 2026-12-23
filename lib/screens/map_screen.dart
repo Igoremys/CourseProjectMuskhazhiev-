@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../data/sample_routes.dart';
 import '../models/guide_route.dart';
 import '../navigation/app_page_route.dart';
 import '../services/geofence_service.dart';
 import '../services/location_service.dart';
+import '../services/map_tile_config.dart';
 import '../services/offline_map_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/route_map.dart';
@@ -41,7 +43,19 @@ class _MapScreenState extends State<MapScreen> {
   @override
   void initState() {
     super.initState();
-    _selectedRoute = widget.routes.first;
+    _selectedRoute = widget.routes.isEmpty
+        ? sampleRoutes.first
+        : widget.routes.first;
+  }
+
+  @override
+  void didUpdateWidget(covariant MapScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.routes.isEmpty) {
+      _selectedRoute = sampleRoutes.first;
+    } else if (!widget.routes.any((route) => route.id == _selectedRoute.id)) {
+      _selectedRoute = widget.routes.first;
+    }
   }
 
   Future<void> _locateMe() async {
@@ -111,8 +125,7 @@ class _MapScreenState extends State<MapScreen> {
       );
       if (!mounted) return;
       setState(() {
-        _offlineMapStatus =
-            'Кэшировано тайлов маршрута: $downloaded';
+        _offlineMapStatus = 'Кэшировано тайлов маршрута: $downloaded';
       });
     } catch (_) {
       if (!mounted) return;
@@ -139,6 +152,16 @@ class _MapScreenState extends State<MapScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.routes.isEmpty) {
+      return const SafeArea(
+        child: Center(
+          child: Text(
+            'Карта появится, когда будут добавлены маршруты.',
+            style: TextStyle(color: AppColors.muted),
+          ),
+        ),
+      );
+    }
     return SafeArea(
       child: Center(
         child: ConstrainedBox(
@@ -203,7 +226,11 @@ class _MapScreenState extends State<MapScreen> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     FilledButton.icon(
-                      onPressed: _isCachingMap ? null : _downloadOfflineMap,
+                      onPressed:
+                          _isCachingMap ||
+                              !MapTileConfig.supportsOfflineDownloads
+                          ? null
+                          : _downloadOfflineMap,
                       icon: _isCachingMap
                           ? const SizedBox(
                               width: 16,
@@ -217,7 +244,9 @@ class _MapScreenState extends State<MapScreen> {
                       label: Text(
                         _isCachingMap
                             ? 'Кэширование...'
-                            : 'Скачать карту офлайн',
+                            : MapTileConfig.supportsOfflineDownloads
+                            ? 'Скачать карту офлайн'
+                            : 'Офлайн-карта не настроена',
                       ),
                     ),
                     if (_offlineMapStatus != null)

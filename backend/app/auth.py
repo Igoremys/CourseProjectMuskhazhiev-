@@ -12,7 +12,7 @@ from .db import get_db
 from .models import User
 
 
-SECRET_KEY = os.getenv("JWT_SECRET", "change-me-in-production")
+SECRET_KEY = os.getenv("JWT_SECRET")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_MINUTES = int(os.getenv("ACCESS_TOKEN_MINUTES", "480"))
 security = HTTPBearer(auto_error=False)
@@ -27,6 +27,8 @@ def verify_password(password: str, password_hash: str) -> bool:
 
 
 def create_access_token(username: str, role: str) -> str:
+    if not SECRET_KEY:
+        raise RuntimeError("JWT_SECRET must be configured")
     expire = datetime.now(timezone.utc) + timedelta(minutes=ACCESS_TOKEN_MINUTES)
     payload = {"sub": username, "role": role, "exp": expire}
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
@@ -51,7 +53,10 @@ def get_current_user(
     return user
 
 
-def require_editor(user: User = Depends(get_current_user)) -> User:
-    if user.role not in {"editor", "admin"}:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Editor role required")
+def require_admin(user: User = Depends(get_current_user)) -> User:
+    if user.role != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator role required",
+        )
     return user

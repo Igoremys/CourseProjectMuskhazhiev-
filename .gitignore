@@ -13,7 +13,10 @@
 migrate_working_dir/
 .venv/
 __pycache__/
+.pytest_cache/
 *.db
+.env
+backend/.env
 
 # IntelliJ related
 *.iml
@@ -35,6 +38,7 @@ __pycache__/
 .pub/
 /build/
 /coverage/
+/map-data/
 
 # Symbolication related
 app.*.symbols
@@ -43,6 +47,7 @@ app.*.symbols
 app.*.map.json
 
 # Android Studio will place build artifacts here
+/android/build/
 /android/app/debug
 /android/app/profile
 /android/app/release
